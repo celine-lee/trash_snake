@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+__pycache__/
+cache/
+*.pyc
+.venv/
+public/data/manhattan_map.json
+public/data/build/streets.json
+public/data/build/establishments.json
