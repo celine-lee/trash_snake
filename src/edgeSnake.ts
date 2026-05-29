@@ -348,10 +348,10 @@ export class EdgeSnake {
           emoji: store.emoji,
           icon: store.icon,
         };
-        this.pendingTailIcons.push(eaten);
         this.pickupLog.unshift(eaten);
         if (eaten.icon) void loadStoreIcon(eaten.icon);
         this.collectionScore += store.category === CRUMBL_CATEGORY ? 5 : 1;
+        this.pendingTailIcons.push(eaten);
         this.growSkips++;
         this.onGrow?.();
         this.onPickup?.();

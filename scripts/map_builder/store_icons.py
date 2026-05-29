@@ -158,8 +158,6 @@ def attach_store_icons(
             else:
                 stats["emoji"] += 1
 
-        est.pop("osmTags", None)
-
     log.info(
         "  icons: "
         f"{stats['cached']} cached, "

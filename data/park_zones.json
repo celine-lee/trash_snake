@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Union Square Park",
+    "streetMin": 14,
+    "streetMax": 17,
+    "aveMin": 4,
+    "aveMax": 5
+  },
+  {
+    "name": "Madison Square Park",
+    "streetMin": 23,
+    "streetMax": 26,
+    "aveMin": 4,
+    "aveMax": 5
+  },
+  {
+    "name": "Bryant Park",
+    "streetMin": 40,
+    "streetMax": 42,
+    "aveMin": 5,
+    "aveMax": 6
+  },
+  {
+    "name": "Central Park",
+    "streetMin": 59,
+    "streetMax": 110,
+    "aveMin": 5,
+    "aveMax": 8
+  }
+]

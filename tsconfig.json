@@ -5,9 +5,16 @@
     "moduleResolution": "bundler",
     "strict": true,
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "noEmit": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"]
   },
-  "include": ["src"]
+  "include": [
+    "src",
+    "data/park_zones.json",
+    "data/map_config.json",
+    "data/poi_categories.json",
+    "data/crumbl_seed.json"
+  ]
 }

@@ -1,0 +1,16 @@
+{
+  "angleDeg": 29,
+  "spawn": { "avenue": 7, "street": 25 },
+  "defaultPixelsPerBlock": 4,
+  "axisLabels": ["SE", "NE", "NW", "SW"],
+  "gridScale": {
+    "initialViewFraction": 0.28,
+    "mapPaddingPx": 32,
+    "referenceMapWidthPx": 900,
+    "referenceMapHeightPx": 700,
+    "snakeRadiusPx": 8.4,
+    "minPixelsPerBlock": 2,
+    "maxPixelsPerBlock": 12,
+    "maxPixelsStreetBlock": 16
+  }
+}

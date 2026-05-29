@@ -6,7 +6,7 @@ from typing import Any
 
 from .log import PhaseLogger
 from .play_graph import build_play_graph
-from .pois import FILTER_CATEGORIES
+from .pois import CRUMBL_CATEGORY, FILTER_CATEGORIES
 from .store_icons import attach_store_icons
 
 
@@ -77,6 +77,6 @@ def run_assemble_phase(
     out_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
     size_kb = out_path.stat().st_size / 1024
     log.info(f"Game artifact → {out_path} ({size_kb:.0f} KB)")
-    for cat in FILTER_CATEGORIES + ["crumbl"]:
+    for cat in FILTER_CATEGORIES + [CRUMBL_CATEGORY]:
         n = sum(1 for e in establishments if e["category"] == cat)
         log.info(f"  {cat}: {n}")

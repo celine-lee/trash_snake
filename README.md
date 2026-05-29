@@ -44,7 +44,8 @@ The game never calls Overpass at runtime. Commit `public/data/manhattan_map.json
 | `src/playGraph.ts` | Load map JSON, graph geometry |
 | `src/storeSpawner.ts` | Runtime shop spawns + fixed Crumbl sites |
 | `src/paths.ts` | Asset URLs (`import.meta.env.BASE_URL` for `/trash-snake/`) |
-| `public/data/` | Map JSON, icons, seeds (copied into `dist/data/` on build) |
+| `data/` | Shared config (parks, map, POI categories, Crumbl seeds) |
+| `public/data/` | Built map JSON, icons (copied into `dist/data/` on deploy) |
 
 Intermediate artifacts in `public/data/build/` can be deleted; the builder regenerates them.
 
@@ -63,7 +64,20 @@ npm run map           # full build → public/data/manhattan_map.json
 npm run dev           # develop at http://localhost:5173/
 ```
 
-Optional: `npm run map:full`, `npm run map:pois`, `--force` on the map script to ignore cache.
+Optional: `npm run map:full` (whole island slice), `npm run map -- --compact` (legacy smaller core), `npm run map:pois`, `--force` to ignore cache.
+
+Default bbox is **wide core** (original grid builder, larger rectangle through ~96th St). `land_mask` drops segments in the rivers. Use `npm run map -- --compact` for the original smaller Chelsea–Midtown box.
+
+The **Location** sidebar shows neighborhood + street (e.g. `Chelsea · on 23rd street`). Each street segment gets a `neighborhood` at map build from street × avenue numbers (`scripts/map_builder/neighborhoods.py`).
+
+Shared config under **`data/`** (read by the map builder and bundled into the game):
+
+| File | Purpose |
+|------|---------|
+| `park_zones.json` | Park bounds (green overlay + slow-down) |
+| `map_config.json` | Grid angle, spawn, pixels-per-block / zoom math |
+| `poi_categories.json` | Shop categories, emojis, Overpass queries, per-category cap |
+| `crumbl_seed.json` | Fixed Pink Box Factory locations (not from Overpass) |
 
 ### Production-like preview (important)
 
@@ -165,6 +179,48 @@ You do **not** need to push `trash_snake` to GitHub for the game to update on yo
 | `npm run build:pages` | Production build with `/trash-snake/` asset paths → `dist/` |
 | `npm run deploy:pages` | `build:pages` + copy `dist/` → `../celine-lee.github.io/trash-snake/` |
 | `npm run preview:pages` | `build:pages` + `vite preview --base=/trash-snake/`; use URL above |
+
+---
+
+## How shop locations are placed (and why they can look “a block off”)
+
+The **basemap** (Leaflet tiles) shows real OSM geometry. **Icons** are drawn on the **play graph** — a simplified, regular Manhattan grid built for Snake movement, not the raw street centerlines.
+
+```
+OSM POI lat/lon  →  snap to nearest play-graph edge  →  pixel on that edge  →  canvas icon
+(real address)      (idealized ave × st segment)         (discrete steps)
+```
+
+### Where error comes from
+
+| Step | What happens | Typical error |
+|------|----------------|---------------|
+| **Overpass** | POIs are OSM **nodes** only (`scripts/map_builder/pois.py`) | Shop mapped as a building outline may be missing or use a rough node |
+| **Stored coords** | `establishments.json` keeps the original `lat` / `lon` | OSM itself can be tens of meters off |
+| **Play graph** | Streets are a **synthetic grid** from numbered ave/st spacing (`rect_grid.py`), not traced sidewalks | Grid lines can sit offset from the road you see on the map |
+| **Snap** | When `osmTags["addr:street"]` is present, snap only to play-graph edges on that ave/st line; otherwise nearest segment in lat/lon | Unparsed names (e.g. Broadway) still use pure distance; pixel rounding remains |
+| **Pixels** | Position is rounded to an integer **pixel** along the edge | Up to ~half a block along the street |
+
+**Crumbl** uses fixed coordinates in `data/crumbl_seed.json` — accuracy is only as good as those numbers.
+
+The game is **topologically** correct (shops on streets you can reach); it is not a survey-grade map.
+
+### How to check a specific place
+
+1. **OSM ground truth** — Look up the name on [openstreetmap.org](https://www.openstreetmap.org) and note its node coordinates.
+2. **Your built data** — In `public/data/establishments.json` (or `build/establishments.json`), find the entry and compare `lat` / `lon`.
+3. **Visual** — On the basemap, mentally compare the icon to the building; the gap is mostly grid + snap, not the tile layer.
+4. **Distance** — In browser devtools after load, the spawner uses `snapToEdge(est.lat, est.lon, …)` in `src/storeSpawner.ts`; the icon is drawn at `graph.pixelLatLon(edgeId, pixel)`.
+
+### Ways to improve accuracy later
+
+- **Hand-tune seeds** — Edit `lat` / `lon` in `data/crumbl_seed.json` or add per-shop overrides (best for a few important POIs).
+- **Named streets only** — `addr:street` guides snap for numbered avenues/streets; Broadway-style names still use nearest-edge geometry.
+- **Finer grid** — Adjust bbox / `rect_grid` regularization so synthetic lines hug OSM line positions more closely (map rebuild).
+- **Snap to OSM edges for display only** — Keep the rect grid for Snake, but place icons on nearest point along `public/data/build/streets_osm.json` polylines (larger change).
+- **Richer Overpass** — Include `way` / `relation` shops with centroids, not only `node[...]` queries.
+
+Re-run `npm run map` after any builder change, then `npm run deploy:pages`.
 
 ---
 

@@ -29,70 +29,22 @@ RETRYABLE_HTTP = frozenset({429, 502, 503, 504})
 QUERY_PAUSE_S = 3.0
 MAX_ATTEMPTS_PER_QUERY = 5
 
-CRUMBL_RE = re.compile(r"crumbl", re.I)
+from .config import poi_categories_config
+
+_poi_cfg = poi_categories_config()
+CRUMBL_CATEGORY = str(_poi_cfg["crumblCategory"])
+CRUMBL_RE = re.compile(str(_poi_cfg["crumblNamePattern"]), re.I)
 SNAP_MAX_M = 100.0
 GRID_CELL = 0.0005
 
 CATEGORY_EMOJI: dict[str, str] = {
-    "coffee": "☕",
-    "croissant": "🥐",
-    "cookie": "🍪",
-    "clothing": "👕",
-    "shoes": "👟",
-    "crumbl": "◉",
+    cat: str(meta["emoji"]) for cat, meta in _poi_cfg["categories"].items()
 }
-
-FILTER_CATEGORIES = ["coffee", "croissant", "cookie", "clothing", "shoes"]
-
-# Fewer combined queries = fewer round trips and less rate limiting
+FILTER_CATEGORIES: list[str] = list(_poi_cfg["filterCategories"])
+POIS_PER_CATEGORY = int(_poi_cfg["perCategoryCap"])
+CATEGORIZE_RULES: list[dict[str, Any]] = list(_poi_cfg["categorizeRules"])
 POI_QUERY_BATCHES: list[tuple[str, str]] = [
-    (
-        "coffee",
-        """
-[out:json][timeout:60];
-(
-  node["amenity"="cafe"]({s},{w},{n},{e});
-  node["amenity"="coffee_shop"]({s},{w},{n},{e});
-  node["shop"="coffee"]({s},{w},{n},{e});
-);
-out;
-""",
-    ),
-    (
-        "bakery & pastry",
-        """
-[out:json][timeout:60];
-(
-  node["shop"="bakery"]({s},{w},{n},{e});
-  node["shop"="confectionery"]({s},{w},{n},{e});
-  node["shop"="pastry"]({s},{w},{n},{e});
-);
-out;
-""",
-    ),
-    (
-        "clothing",
-        """
-[out:json][timeout:60];
-(
-  node["shop"="clothes"]({s},{w},{n},{e});
-  node["shop"="fashion"]({s},{w},{n},{e});
-  node["shop"="boutique"]({s},{w},{n},{e});
-);
-out;
-""",
-    ),
-    (
-        "shoes",
-        """
-[out:json][timeout:60];
-(
-  node["shop"="shoes"]({s},{w},{n},{e});
-  node["shop"="footwear"]({s},{w},{n},{e});
-);
-out;
-""",
-    ),
+    (str(b["label"]), str(b["query"])) for b in _poi_cfg["overpassBatches"]
 ]
 
 
@@ -216,6 +168,16 @@ def element_coords(el: dict) -> tuple[float, float] | None:
     return None
 
 
+def _tags_match_rule(tags: dict[str, str], rule: dict[str, Any]) -> bool:
+    for key in ("amenity", "shop", "craft"):
+        allowed = rule.get(key)
+        if not allowed:
+            continue
+        if tags.get(key, "") in allowed:
+            return True
+    return False
+
+
 def is_crumbl(tags: dict[str, str]) -> bool:
     for key in ("name", "brand", "operator"):
         val = tags.get(key, "")
@@ -227,23 +189,21 @@ def is_crumbl(tags: dict[str, str]) -> bool:
 def categorize_element(tags: dict[str, str]) -> list[str]:
     cats: list[str] = []
     if is_crumbl(tags):
-        cats.append("crumbl")
+        cats.append(CRUMBL_CATEGORY)
 
-    amenity = tags.get("amenity", "")
-    shop = tags.get("shop", "")
-    craft = tags.get("craft", "")
-
-    if amenity in ("cafe", "coffee_shop") or shop == "coffee":
-        cats.append("coffee")
-    if shop == "bakery" or craft == "bakery":
-        cats.append("croissant")
-    if shop in ("confectionery", "pastry", "chocolate"):
-        cats.append("cookie")
-    if shop in ("clothes", "fashion", "boutique"):
-        cats.append("clothing")
-    if shop in ("shoes", "footwear"):
-        cats.append("shoes")
+    for rule in CATEGORIZE_RULES:
+        if _tags_match_rule(tags, rule):
+            for cat in rule["categories"]:
+                if cat not in cats:
+                    cats.append(str(cat))
     return cats
+
+
+def _dist_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    cos_lat = math.cos(math.radians((lat1 + lat2) / 2))
+    dx = (lon2 - lon1) * 111_320 * cos_lat
+    dy = (lat2 - lat1) * 110_540
+    return math.hypot(dx, dy)
 
 
 def coarse_sample(
@@ -251,14 +211,22 @@ def coarse_sample(
     per_category: int,
     seed: int,
     log: PhaseLogger,
+    *,
+    center_lat: float | None = None,
+    center_lon: float | None = None,
 ) -> list[dict[str, Any]]:
     rng = random.Random(seed)
-    crumbl = [e for e in establishments if e["category"] == "crumbl"]
-    rest = [e for e in establishments if e["category"] != "crumbl"]
+    crumbl = [e for e in establishments if e["category"] == CRUMBL_CATEGORY]
+    rest = [e for e in establishments if e["category"] != CRUMBL_CATEGORY]
 
     by_cat: dict[str, list[dict]] = defaultdict(list)
     for e in rest:
         by_cat[e["category"]].append(e)
+
+    def sort_key(est: dict[str, Any]) -> tuple[float, float]:
+        if center_lat is None or center_lon is None or est.get("lat") is None:
+            return (rng.random(), 0.0)
+        return (_dist_m(center_lat, center_lon, est["lat"], est["lon"]), 0.0)
 
     kept: list[dict] = list(crumbl)
     for cat in FILTER_CATEGORIES:
@@ -267,9 +235,9 @@ def coarse_sample(
             kept.extend(pool)
             log.info(f"  {cat}: kept all {len(pool)}")
         else:
-            rng.shuffle(pool)
+            pool = sorted(pool, key=sort_key)
             kept.extend(pool[:per_category])
-            log.info(f"  {cat}: sampled {per_category} of {len(pool)}")
+            log.info(f"  {cat}: kept nearest {per_category} of {len(pool)} to play area")
 
     rng.shuffle(kept)
     log.info(f"Coarse POI total: {len(kept)} (incl. {len(crumbl)} Crumbl)")
@@ -282,6 +250,9 @@ def process_and_snap(
     per_category: int,
     seed: int,
     log: PhaseLogger,
+    *,
+    center_lat: float | None = None,
+    center_lon: float | None = None,
 ) -> list[dict[str, Any]]:
     snapper = NodeSnapper(game_nodes)
     seen: set[tuple[str, int, str]] = set()
@@ -314,6 +285,8 @@ def process_and_snap(
                 osm_image = val
                 break
         for cat in categories:
+            if cat == CRUMBL_CATEGORY:
+                continue
             key = (name, idx, cat)
             if key in seen:
                 continue
@@ -334,7 +307,14 @@ def process_and_snap(
             )
 
     log.info(f"Snapped {len(establishments)} POIs before coarse sampling")
-    return coarse_sample(establishments, per_category, seed, log)
+    return coarse_sample(
+        establishments,
+        per_category,
+        seed,
+        log,
+        center_lat=center_lat,
+        center_lon=center_lon,
+    )
 
 
 def run_pois_phase(
@@ -351,8 +331,19 @@ def run_pois_phase(
         log.info(f"Reusing cached POIs → {pois_path} ({len(data)} places)")
         return data
 
+    south, west, north, east = bbox
+    center_lat = (south + north) / 2
+    center_lon = (west + east) / 2
     elements = fetch_overpass(bbox, log)
-    establishments = process_and_snap(elements, game_nodes, per_category, seed, log)
+    establishments = process_and_snap(
+        elements,
+        game_nodes,
+        per_category,
+        seed,
+        log,
+        center_lat=center_lat,
+        center_lon=center_lon,
+    )
     pois_path.parent.mkdir(parents=True, exist_ok=True)
     pois_path.write_text(json.dumps(establishments, indent=2), encoding="utf-8")
     log.info(f"Wrote POI artifact → {pois_path}")

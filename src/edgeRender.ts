@@ -4,13 +4,15 @@ import { CRUMBL_CATEGORY, type EdgeStore, type StoreVisual } from "./types";
 import { lerpEdgeLatLon, type PlayGraph } from "./playGraph";
 import type { BodySegment, EdgeSnake } from "./edgeSnake";
 import type { DeathScatter } from "./deathScatter";
+import type { ParkLatLng } from "./parks";
+import { GRID_SCALE, SNAKE_RADIUS as SNAKE_RADIUS_CFG } from "./mapConfig";
 
 const SNAKE_COLOR = "#3ecf8e";
 const SNAKE_STROKE = "#0a1218";
 export const CRUMBL_COLOR = "#ff4fa8";
 const ICON_STROKE = "#0a1218";
 
-export const SNAKE_RADIUS = 8.4; // 7px × 1.2
+export const SNAKE_RADIUS = SNAKE_RADIUS_CFG;
 const CRUMBL_HALO_RGBA = "255, 79, 168";
 const CRUMBL_HALO_MIN_R = SNAKE_RADIUS * 1.55;
 const CRUMBL_HALO_MAX_R = SNAKE_RADIUS * 2.75;
@@ -19,7 +21,7 @@ const HEAD_OUTLINE = 4.8;
 const BODY_OUTLINE = 1.8;
 const GAME_EMOJI_FONT = `${SNAKE_RADIUS * 2}px system-ui, Apple Color Emoji, Segoe UI Emoji, sans-serif`;
 /** Smaller fraction = tighter zoom on play area. */
-const INITIAL_VIEW_FRACTION = 0.28;
+const INITIAL_VIEW_FRACTION = GRID_SCALE.initialViewFraction;
 function drawEmoji(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -209,7 +211,7 @@ export function followSnakeInView(
   map: L.Map,
   graph: PlayGraph,
   snake: EdgeSnake,
-  marginBlocks = 2
+  marginBlocks = 5
 ): void {
   const head = snake.body[0];
   if (!head) return;
@@ -341,18 +343,47 @@ function drawSnakeBody(
   drawSnakeDot(ctx, hp.x, hp.y, true);
 }
 
+export function drawParkFill(
+  ctx: CanvasRenderingContext2D,
+  map: L.Map,
+  ring: ParkLatLng[],
+  alpha = 0.28
+): void {
+  if (ring.length < 3) return;
+  ctx.save();
+  ctx.beginPath();
+  const first = map.latLngToContainerPoint(L.latLng(ring[0]!.lat, ring[0]!.lon));
+  ctx.moveTo(first.x, first.y);
+  for (let i = 1; i < ring.length; i++) {
+    const p = map.latLngToContainerPoint(L.latLng(ring[i]!.lat, ring[i]!.lon));
+    ctx.lineTo(p.x, p.y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = `rgba(90, 155, 110, ${alpha})`;
+  ctx.fill();
+  ctx.restore();
+}
+
 export function drawEdgeScene(
   ctx: CanvasRenderingContext2D,
   map: L.Map,
   graph: PlayGraph,
   snake: EdgeSnake | null,
-  opts?: { death?: DeathScatter; now?: number }
+  opts?: {
+    death?: DeathScatter;
+    now?: number;
+    parkFills?: ParkLatLng[][];
+  }
 ): void {
   const w = ctx.canvas.width;
   const h = ctx.canvas.height;
   ctx.clearRect(0, 0, w, h);
 
   const now = opts?.now ?? performance.now();
+
+  for (const ring of opts?.parkFills ?? []) {
+    drawParkFill(ctx, map, ring);
+  }
 
   for (const e of graph.data.edges) {
     for (const store of e.stores) {

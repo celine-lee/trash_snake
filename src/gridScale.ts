@@ -1,13 +1,13 @@
-/** Match scripts/map_builder/grid_scale.py and src/edgeRender.ts */
-import { SNAKE_RADIUS } from "./edgeRender";
+/** Match `data/map_config.json` gridScale and `scripts/map_builder/grid_scale.py`. */
+import { GRID_SCALE, SNAKE_RADIUS } from "./mapConfig";
 
-export const INITIAL_VIEW_FRACTION = 0.28;
-const MAP_PADDING_PX = 32;
-const REFERENCE_MAP_WIDTH_PX = 900;
-const REFERENCE_MAP_HEIGHT_PX = 700;
-const MIN_PIXELS_PER_BLOCK = 2;
-const MAX_PIXELS_PER_BLOCK = 12;
-const MAX_PIXELS_STREET_BLOCK = 16;
+export const INITIAL_VIEW_FRACTION = GRID_SCALE.initialViewFraction;
+const MAP_PADDING_PX = GRID_SCALE.mapPaddingPx;
+const REFERENCE_MAP_WIDTH_PX = GRID_SCALE.referenceMapWidthPx;
+const REFERENCE_MAP_HEIGHT_PX = GRID_SCALE.referenceMapHeightPx;
+const MIN_PIXELS_PER_BLOCK = GRID_SCALE.minPixelsPerBlock;
+const MAX_PIXELS_PER_BLOCK = GRID_SCALE.maxPixelsPerBlock;
+export const MAX_PIXELS_STREET_BLOCK = GRID_SCALE.maxPixelsStreetBlock;
 
 export function metersPerScreenPixel(
   latCenter: number,
@@ -40,5 +40,3 @@ export function pixelsPerBlockFromCellAndDot(
     Math.min(maxPixels, Math.round(gaps) + 1)
   );
 }
-
-export { MAX_PIXELS_STREET_BLOCK };

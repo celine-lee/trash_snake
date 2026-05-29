@@ -13,15 +13,22 @@ import {
   MAX_PIXELS_STREET_BLOCK,
   pixelsPerBlockFromCellAndDot,
 } from "./gridScale";
-import { gridLineFromName } from "./gridLine";
+import {
+  edgeMatchesGridLine,
+  gridLineFromName,
+  streetLineFromOsmTags,
+} from "./gridLine";
+import {
+  AXIS_LABELS,
+  DEFAULT_PIXELS_PER_BLOCK,
+  DEFAULT_START_AVE,
+  DEFAULT_START_ST,
+  MANHATTAN_ANGLE_DEG,
+} from "./mapConfig";
+import { categoryEmoji, CRUMBL_SEEDS } from "./poiConfig";
 import { dataUrl } from "./paths";
 
-const MANHATTAN_ANGLE_DEG = 29;
-/** Default spawn: 7th Avenue × 25th Street. */
-export const DEFAULT_START_AVE = 7;
-export const DEFAULT_START_ST = 25;
-/** Default steps per block if map JSON has no `pixelsPerBlock`. */
-export const DEFAULT_PIXELS_PER_BLOCK = 4;
+export { DEFAULT_START_AVE, DEFAULT_START_ST } from "./mapConfig";
 
 export function pixelsPerBlockFromData(data: PlayGraphData): number {
   return Math.max(2, data.pixelsPerBlock ?? DEFAULT_PIXELS_PER_BLOCK);
@@ -302,11 +309,19 @@ export function snapToEdge(
   lat: number,
   lon: number,
   edges: PlayEdge[],
-  nodes: Map<number, Pick<PlayNode, "lat" | "lon">>
+  nodes: Map<number, Pick<PlayNode, "lat" | "lon">>,
+  osmTags?: Record<string, string> | null
 ): { edgeId: number; pixel: number } | null {
+  const streetLine = streetLineFromOsmTags(osmTags);
+  let pool = edges;
+  if (streetLine) {
+    const onStreet = edges.filter((e) => edgeMatchesGridLine(e.name || "", streetLine));
+    if (onStreet.length > 0) pool = onStreet;
+  }
+
   let best: { edgeId: number; pixel: number } | null = null;
   let bestD = Infinity;
-  for (const e of edges) {
+  for (const e of pool) {
     const na = nodes.get(e.a)!;
     const nb = nodes.get(e.b)!;
     const ax = na.lon;
@@ -478,6 +493,8 @@ export function buildPlayGraphFromMap(map: GameMap): PlayGraphData {
       a: edge.a,
       b: edge.b,
       name: edge.name || "",
+      neighborhood: edge.neighborhood,
+      park: edge.park,
       axis: axisFromDelta(du, dv),
       pixels,
       stores: [],
@@ -538,7 +555,7 @@ export function buildPlayGraphFromMap(map: GameMap): PlayGraphData {
     blockMetersStreet: Math.round(blockStM * 100) / 100,
     snakeRadiusPx: SNAKE_RADIUS,
     angleDeg: MANHATTAN_ANGLE_DEG,
-    axisLabels: ["SE", "NE", "NW", "SW"],
+    axisLabels: [...AXIS_LABELS],
     nodes: nodes.map((n) => ({ id: n.id, lat: n.lat, lon: n.lon, x: n.x, y: n.y })),
     edges: prunedEdges,
     start: bestStart,
@@ -550,32 +567,24 @@ export async function loadPlayGraph(): Promise<{ map: GameMap; graph: PlayGraph 
   if (!res.ok) throw new Error("Map not found. Run: npm run map");
   const map = (await res.json()) as GameMap;
 
-  try {
-    const seedRes = await fetch(dataUrl("crumbl_seed.json"));
-    if (seedRes.ok) {
-      const seeds: Array<{ name: string; lat: number; lon: number }> = await seedRes.json();
-      for (const s of seeds) {
-        const pos = { lat: s.lat, lon: s.lon };
-        const exists = map.establishments.some(
-          (e) =>
-            e.category === CRUMBL_CATEGORY &&
-            e.lat != null &&
-            e.lon != null &&
-            nearLatLon(pos, { lat: e.lat, lon: e.lon })
-        );
-        if (!exists) {
-          map.establishments.push({
-            name: s.name,
-            category: CRUMBL_CATEGORY,
-            emoji: "◉",
-            lat: s.lat,
-            lon: s.lon,
-          });
-        }
-      }
+  for (const s of CRUMBL_SEEDS) {
+    const pos = { lat: s.lat, lon: s.lon };
+    const exists = map.establishments.some(
+      (e) =>
+        e.category === CRUMBL_CATEGORY &&
+        e.lat != null &&
+        e.lon != null &&
+        nearLatLon(pos, { lat: e.lat, lon: e.lon })
+    );
+    if (!exists) {
+      map.establishments.push({
+        name: s.name,
+        category: CRUMBL_CATEGORY,
+        emoji: categoryEmoji(CRUMBL_CATEGORY),
+        lat: s.lat,
+        lon: s.lon,
+      });
     }
-  } catch {
-    /* optional */
   }
 
   let data: PlayGraphData;

@@ -1,18 +1,12 @@
-export type FilterCategory =
-  | "coffee"
-  | "croissant"
-  | "cookie"
-  | "clothing"
-  | "shoes";
-
-export type Category = FilterCategory | "crumbl";
+export type { Category, FilterCategory } from "./poiConfig";
+export { CRUMBL_CATEGORY } from "./poiConfig";
 
 export type GameAxis = 0 | 1 | 2 | 3;
 
 /** Visual for a store on the map or snake segment. */
 export interface StoreVisual {
   name: string;
-  category: Category;
+  category: import("./poiConfig").Category;
   emoji: string;
   /** Relative to `public/data/`, e.g. `icons/starbucks.png` */
   icon?: string;
@@ -22,6 +16,8 @@ export interface Establishment extends StoreVisual {
   nodeId?: number;
   lat?: number;
   lon?: number;
+  /** Preserved from map build for addr:street–guided snapping. */
+  osmTags?: Record<string, string>;
 }
 
 export interface EdgeStore extends StoreVisual {
@@ -33,6 +29,10 @@ export interface PlayEdge {
   a: number;
   b: number;
   name: string;
+  /** Set at map build from street × avenue grid (`neighborhoods.py`). */
+  neighborhood?: string;
+  /** Park zone on this segment (`data/park_zones.json` via map build), if any. */
+  park?: string;
   /** 0=SE, 1=NE, 2=NW, 3=SW — shared by all segments on the same street name. */
   axis: GameAxis;
   pixels: number;
@@ -78,13 +78,11 @@ export interface GameMap {
     storeOnEdges?: number;
   };
   nodes?: Array<{ id: number; x: number; y: number; lat: number; lon: number }>;
-  edges?: Array<{ a: number; b: number; name?: string }>;
+  edges?: Array<{ a: number; b: number; name?: string; neighborhood?: string; park?: string }>;
   establishments: Establishment[];
-  categories: FilterCategory[];
+  categories: import("./poiConfig").FilterCategory[];
   playGraph?: PlayGraphData;
 }
-
-export const CRUMBL_CATEGORY = "crumbl" as const;
 
 export const AXIS_CARDINAL: Record<GameAxis, string> = {
   0: "SE",

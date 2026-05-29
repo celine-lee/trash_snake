@@ -5,15 +5,18 @@ import statistics
 from collections import defaultdict
 from typing import Any, Optional
 
-from .grid_scale import (
+from .grid_scale import pixels_per_block_from_cell_and_dot
+from .map_constants import (
+    AXIS_LABELS,
+    DEFAULT_PIXELS_PER_BLOCK,
+    DEFAULT_START_AVE,
+    DEFAULT_START_ST,
+    MANHATTAN_ANGLE_DEG,
     MAX_PIXELS_STREET_BLOCK,
     SNAKE_RADIUS_PX,
-    pixels_per_block_from_cell_and_dot,
 )
+from .pois import CRUMBL_CATEGORY
 from .rect_grid import _parse_ave, _parse_st
-
-DEFAULT_START_AVE = 7
-DEFAULT_START_ST = 25
 
 
 def _start_at_avenue_and_street(
@@ -65,9 +68,6 @@ def _start_at_avenue_and_street(
                 return start
     return None
 
-MANHATTAN_ANGLE_DEG = 29.0
-DEFAULT_PIXELS_PER_BLOCK = 4
-AXIS_LABELS = ("SE", "NE", "NW", "SW")
 
 
 def _rotate_to_grid(x: float, y: float, rad: float) -> tuple[float, float]:
@@ -102,17 +102,55 @@ def pixels_per_block_from_cell_m(block_m: float) -> int:
     return max(2, min(12, int(round(block_m / 20.0))))
 
 
+def _grid_line_from_street_name(name: str) -> tuple[str, int] | None:
+    n = (name or "").split(";")[0].strip()
+    if not n:
+        return None
+    an = _parse_ave(n)
+    if an is not None:
+        return ("ave", an)
+    sn = _parse_st(n)
+    if sn is not None:
+        return ("st", sn)
+    return None
+
+
+def _street_line_from_osm_tags(tags: dict | None) -> tuple[str, int] | None:
+    if not tags:
+        return None
+    street = (tags.get("addr:street") or "").strip()
+    if not street:
+        return None
+    return _grid_line_from_street_name(street)
+
+
+def _edge_on_grid_line(edge_name: str, kind: str, num: int) -> bool:
+    line = _grid_line_from_street_name(edge_name)
+    return line is not None and line[0] == kind and line[1] == num
+
+
 def _snap_establishment_to_edge(
     lat: float,
     lon: float,
     edge_list: list[dict],
     nodes: list[dict],
+    osm_tags: dict | None = None,
 ) -> tuple[int, int] | None:
-    """Return (edge_id, pixel_index) along nearest edge."""
+    """Return (edge_id, pixel_index) along nearest edge (prefer addr:street line)."""
+    street_line = _street_line_from_osm_tags(osm_tags)
+    pool = edge_list
+    if street_line:
+        kind, num = street_line
+        on_street = [
+            e for e in edge_list if _edge_on_grid_line(e.get("name") or "", kind, num)
+        ]
+        if on_street:
+            pool = on_street
+
     best: tuple[int, int] | None = None
     best_d = 1e18
     node_by_id = {n["id"]: n for n in nodes}
-    for e in edge_list:
+    for e in pool:
         na, nb = node_by_id[e["a"]], node_by_id[e["b"]]
         ax, ay = na["lon"], na["lat"]
         bx, by = nb["lon"], nb["lat"]
@@ -149,7 +187,7 @@ def _thin_edge_stores(play_edges: list[dict], nodes: list[dict]) -> None:
                 {
                     "edge_id": e["id"],
                     "store": store,
-                    "priority": 0 if store.get("category") == "crumbl" else 1,
+                    "priority": 0 if store.get("category") == CRUMBL_CATEGORY else 1,
                     "lat": lat,
                     "lon": lon,
                     "rank": rank,
@@ -279,17 +317,20 @@ def build_play_graph(
             pixels_along_street,
         )
         axis = _axis_from_delta(du, dv)
-        play_edges.append(
-            {
-                "id": i,
-                "a": a,
-                "b": b,
-                "name": edge.get("name") or "",
-                "axis": axis,
-                "pixels": pixels,
-                "stores": [],
-            }
-        )
+        pe: dict[str, Any] = {
+            "id": i,
+            "a": a,
+            "b": b,
+            "name": edge.get("name") or "",
+            "axis": axis,
+            "pixels": pixels,
+            "stores": [],
+        }
+        if edge.get("neighborhood"):
+            pe["neighborhood"] = edge["neighborhood"]
+        if edge.get("park"):
+            pe["park"] = edge["park"]
+        play_edges.append(pe)
 
     _normalize_axes_by_street_name(play_edges)
     play_edges = _prune_dead_end_edges(play_edges)
@@ -298,7 +339,9 @@ def build_play_graph(
         lat, lon = est.get("lat"), est.get("lon")
         if lat is None or lon is None:
             continue
-        snap = _snap_establishment_to_edge(lat, lon, play_edges, nodes)
+        snap = _snap_establishment_to_edge(
+            lat, lon, play_edges, nodes, est.get("osmTags")
+        )
         if snap is None:
             continue
         eid, pixel = snap

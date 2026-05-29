@@ -9,8 +9,11 @@ const SPAWN_SCORE_FACTOR = 0.997;
 const MIN_SPAWN_INTERVAL_MS = 4_500;
 const MIN_PICKUP_DELAY_MS = 2_200;
 const SPAWN_BLOCK_RADIUS = 3;
-const MAX_ACTIVE_STORES = 12;
+const MAX_ACTIVE_STORES = 22;
 const INITIAL_SPAWN_COUNT = 10;
+/** Wider search + tighter packing so we can actually place INITIAL_SPAWN_COUNT near start. */
+const INITIAL_SPAWN_BLOCK_RADIUS = 5;
+const INITIAL_MIN_GAP_M = 48;
 const MIN_SPAWN_GAP_M = 90;
 
 /** Refractory N (ms) before a eaten Crumbl respawns at its fixed location. */
@@ -63,7 +66,13 @@ export class StoreSpawner {
       if (est.category !== CRUMBL_CATEGORY) continue;
       const key = crumblKey(est.lat!, est.lon!);
       if (seenCrumbl.has(key)) continue;
-      const snap = snapToEdge(est.lat!, est.lon!, this.graph.data.edges, this.graph.nodeById);
+      const snap = snapToEdge(
+        est.lat!,
+        est.lon!,
+        this.graph.data.edges,
+        this.graph.nodeById,
+        est.osmTags
+      );
       if (!snap) continue;
       seenCrumbl.add(key);
       this.crumblSites.push({
@@ -92,8 +101,52 @@ export class StoreSpawner {
   }
 
   seedInitialNearHead(snake: EdgeSnake, count = INITIAL_SPAWN_COUNT): void {
-    for (let i = 0; i < count * 50 && this.nonCrumblCount() < count; i++) {
-      this.trySpawnNearHead(snake);
+    const head = this.graph.pixelLatLon(snake.edgeId, snake.pixel);
+    const radiusM = INITIAL_SPAWN_BLOCK_RADIUS * (this.graph.data.blockMeters ?? 80);
+    const candidates: Array<{
+      est: Establishment;
+      edgeId: number;
+      pixel: number;
+      dist: number;
+      pos: { lat: number; lon: number };
+    }> = [];
+
+    for (const est of this.shopPool) {
+      if (est.lat == null || est.lon == null) continue;
+      const dist = distM(head, { lat: est.lat, lon: est.lon });
+      if (dist > radiusM) continue;
+      const snap = snapToEdge(
+        est.lat,
+        est.lon,
+        this.graph.data.edges,
+        this.graph.nodeById,
+        est.osmTags
+      );
+      if (!snap) continue;
+      const pos = this.graph.pixelLatLon(snap.edgeId, snap.pixel);
+      if (distM(head, pos) > radiusM) continue;
+      candidates.push({ est, edgeId: snap.edgeId, pixel: snap.pixel, dist, pos });
+    }
+    candidates.sort((a, b) => a.dist - b.dist);
+
+    const placedPos: Array<{ lat: number; lon: number }> = [];
+    for (const c of candidates) {
+      if (placedPos.length >= count) break;
+      if (this.isShopOnMap(c.est)) continue;
+      if (placedPos.some((p) => distM(p, c.pos) < INITIAL_MIN_GAP_M)) continue;
+      const edge = this.graph.edge(c.edgeId);
+      if (edge.stores.some((s) => s.pixel === c.pixel)) continue;
+
+      const store: EdgeStore = {
+        pixel: c.pixel,
+        name: c.est.name,
+        category: c.est.category,
+        emoji: c.est.emoji,
+        icon: c.est.icon,
+      };
+      edge.stores.push(store);
+      if (store.icon) void loadStoreIcon(store.icon);
+      placedPos.push(c.pos);
     }
   }
 
@@ -196,7 +249,13 @@ export class StoreSpawner {
       if (this.isShopOnMap(est) || est.lat == null || est.lon == null) continue;
       const dist = distM(head, { lat: est.lat, lon: est.lon });
       if (dist > radiusM) continue;
-      const snap = snapToEdge(est.lat, est.lon, this.graph.data.edges, this.graph.nodeById);
+      const snap = snapToEdge(
+        est.lat,
+        est.lon,
+        this.graph.data.edges,
+        this.graph.nodeById,
+        est.osmTags
+      );
       if (!snap) continue;
       const at = this.graph.pixelLatLon(snap.edgeId, snap.pixel);
       if (distM(head, at) > radiusM) continue;

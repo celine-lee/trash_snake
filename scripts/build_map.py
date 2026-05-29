@@ -30,24 +30,25 @@ OUT_PATH = ROOT / "public" / "data" / "manhattan_map.json"
 CACHE_DIR = ROOT / "cache"
 
 # (south, west, north, east)
-CORE_MANHATTAN_BBOX = (40.728, -74.005, 40.768, -73.965)  # ~Chelsea–Midtown east
+# Default: same grid logic as original core, larger rectangle (water mask clips rivers).
+CORE_MANHATTAN_BBOX = (40.728, -74.005, 40.768, -73.965)  # original Chelsea–Midtown
+WIDE_CORE_MANHATTAN_BBOX = (40.728, -74.005, 40.800, -73.955)  # north to ~96th, slightly wider
 FULL_MANHATTAN_BBOX = (40.700, -74.020, 40.882, -73.907)
 
-DEFAULT_RADIUS_M = 900  # street graph circle; smaller = faster
+DEFAULT_RADIUS_M = 900  # used only when streets are fetched by point+radius, not bbox
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Build Trash Snake map (phased)")
-    p.add_argument("--full", action="store_true", help="Larger bbox (still uses radius for streets)")
+    p.add_argument("--full", action="store_true", help="Full island-height bbox (slow)")
+    p.add_argument(
+        "--compact",
+        action="store_true",
+        help="Smaller legacy bbox (Chelsea–Midtown only)",
+    )
     p.add_argument("--preview", action="store_true", help="Phase 1 only: describe bbox + preview image")
     p.add_argument("--force", action="store_true", help="Rebuild cached streets/POI artifacts")
     p.add_argument("--radius", type=int, default=DEFAULT_RADIUS_M, help="Street graph radius in meters")
-    p.add_argument(
-        "--poi-per-category",
-        type=int,
-        default=14,
-        help="Max POIs per category after coarse sampling (Crumbl always kept)",
-    )
     p.add_argument("--seed", type=int, default=42, help="Random seed for POI sampling")
     p.add_argument(
         "--pois-only",
@@ -62,14 +63,21 @@ def main() -> None:
     sys.path.insert(0, str(ROOT / "scripts"))
     from map_builder.assemble import run_assemble_phase
     from map_builder.log import PhaseLogger
-    from map_builder.pois import run_pois_phase
+    from map_builder.pois import POIS_PER_CATEGORY, run_pois_phase
     from map_builder.region import run_region_phase
     from map_builder.streets import run_streets_phase
 
     args = parse_args()
-    bbox = FULL_MANHATTAN_BBOX if args.full else CORE_MANHATTAN_BBOX
+    if args.full:
+        bbox = FULL_MANHATTAN_BBOX
+        label = "full Manhattan bbox"
+    elif args.compact:
+        bbox = CORE_MANHATTAN_BBOX
+        label = "core Manhattan (Chelsea–Midtown, original)"
+    else:
+        bbox = WIDE_CORE_MANHATTAN_BBOX
+        label = "wide core (Chelsea–~96th St, original grid logic)"
     south, west, north, east = bbox
-    label = "full Manhattan bbox" if args.full else "core Manhattan (Chelsea–Midtown)"
     center_lat = (south + north) / 2
     center_lon = (west + east) / 2
     radius = args.radius if not args.full else min(args.radius * 2, 1800)
@@ -142,7 +150,7 @@ def main() -> None:
         bbox,
         nodes,
         pois_path,
-        args.poi_per_category,
+        POIS_PER_CATEGORY,
         args.seed,
         log,
         force=args.force,

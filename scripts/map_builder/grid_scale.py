@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import math
 
-# Match src/edgeRender.ts (fitAndLockGameZoom + SNAKE_RADIUS).
-INITIAL_VIEW_FRACTION = 0.28
-MAP_PADDING_PX = 32
-REFERENCE_MAP_WIDTH_PX = 900
-REFERENCE_MAP_HEIGHT_PX = 700
-SNAKE_RADIUS_PX = 8.4  # 7 × 1.2 — keep in sync with src/edgeRender.ts
-MIN_PIXELS_PER_BLOCK = 2
-MAX_PIXELS_PER_BLOCK = 12
-MAX_PIXELS_STREET_BLOCK = 16
+from .map_constants import (
+    INITIAL_VIEW_FRACTION,
+    MAP_PADDING_PX,
+    MAX_PIXELS_PER_BLOCK,
+    MAX_PIXELS_STREET_BLOCK,
+    MIN_PIXELS_PER_BLOCK,
+    REFERENCE_MAP_HEIGHT_PX,
+    REFERENCE_MAP_WIDTH_PX,
+    SNAKE_RADIUS_PX,
+)
 
 
 def meters_per_screen_pixel(
@@ -37,7 +38,7 @@ def pixels_per_block_from_cell_and_dot(
     lat_center: float,
     bbox: tuple[float, float, float, float],
     *,
-    snake_radius_px: int = SNAKE_RADIUS_PX,
+    snake_radius_px: float = SNAKE_RADIUS_PX,
     max_pixels: int = MAX_PIXELS_PER_BLOCK,
 ) -> int:
     """

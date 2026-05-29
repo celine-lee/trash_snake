@@ -1,0 +1,56 @@
+{
+  "perCategoryCap": 36,
+  "filterCategories": ["coffee", "croissant", "cookie", "clothing", "shoes"],
+  "crumblCategory": "crumbl",
+  "crumblNamePattern": "crumbl",
+  "categories": {
+    "coffee": { "emoji": "☕" },
+    "croissant": { "emoji": "🥐" },
+    "cookie": { "emoji": "🍪" },
+    "clothing": { "emoji": "👕" },
+    "shoes": { "emoji": "👟" },
+    "crumbl": { "emoji": "◉", "skipOverpassSnap": true }
+  },
+  "categorizeRules": [
+    {
+      "categories": ["coffee"],
+      "amenity": ["cafe", "coffee_shop"],
+      "shop": ["coffee"]
+    },
+    {
+      "categories": ["croissant"],
+      "shop": ["bakery"],
+      "craft": ["bakery"]
+    },
+    {
+      "categories": ["cookie"],
+      "shop": ["confectionery", "pastry", "chocolate"]
+    },
+    {
+      "categories": ["clothing"],
+      "shop": ["clothes", "fashion", "boutique"]
+    },
+    {
+      "categories": ["shoes"],
+      "shop": ["shoes", "footwear"]
+    }
+  ],
+  "overpassBatches": [
+    {
+      "label": "coffee",
+      "query": "[out:json][timeout:60];\n(\n  node[\"amenity\"=\"cafe\"]({s},{w},{n},{e});\n  node[\"amenity\"=\"coffee_shop\"]({s},{w},{n},{e});\n  node[\"shop\"=\"coffee\"]({s},{w},{n},{e});\n);\nout;"
+    },
+    {
+      "label": "bakery & pastry",
+      "query": "[out:json][timeout:60];\n(\n  node[\"shop\"=\"bakery\"]({s},{w},{n},{e});\n  node[\"shop\"=\"confectionery\"]({s},{w},{n},{e});\n  node[\"shop\"=\"pastry\"]({s},{w},{n},{e});\n);\nout;"
+    },
+    {
+      "label": "clothing",
+      "query": "[out:json][timeout:60];\n(\n  node[\"shop\"=\"clothes\"]({s},{w},{n},{e});\n  node[\"shop\"=\"fashion\"]({s},{w},{n},{e});\n  node[\"shop\"=\"boutique\"]({s},{w},{n},{e});\n);\nout;"
+    },
+    {
+      "label": "shoes",
+      "query": "[out:json][timeout:60];\n(\n  node[\"shop\"=\"shoes\"]({s},{w},{n},{e});\n  node[\"shop\"=\"footwear\"]({s},{w},{n},{e});\n);\nout;"
+    }
+  ]
+}

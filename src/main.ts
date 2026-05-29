@@ -11,12 +11,14 @@ import {
 import { collectIconPaths, preloadStoreIcons, storeIconUrl } from "./iconSprites";
 import { loadPlayGraph, type PlayGraph } from "./playGraph";
 import { CRUMBL_CATEGORY, type GameMap } from "./types";
+import { neighborhoodOnEdge } from "./neighborhood";
+import { parkOnEdge, parkPolygonsFromGraph, type ParkLatLng } from "./parks";
 import { StoreSpawner } from "./storeSpawner";
 
-const BASE_TICK_MS = 130;
-const MIN_TICK_MS = 58;
-const TICK_SPEEDUP_MS = 4;
-const VIEW_MARGIN_BLOCKS = 2;
+const BASE_TICK_MS = 110;
+const MIN_TICK_MS = 40;
+const TICK_SPEEDUP_MS = 5;
+const VIEW_MARGIN_BLOCKS = 5;
 /** Resume auto-pan this long after the player finishes dragging the map. */
 const AUTO_PAN_RESUME_MS = 6_000;
 
@@ -81,6 +83,9 @@ let leafletMap: L.Map | null = null;
 let streetBaseLayer: L.LayerGroup | null = null;
 let streetHighlightLayer: L.LayerGroup | null = null;
 let lastStreetHighlightKey = "";
+let parkPolygonsByName: Map<string, ParkLatLng[]> | null = null;
+let snakeInPark = false;
+let savedTickBeforePark: number | null = null;
 /** Ignore map move events fired by our own camera pan. */
 let cameraFollowActive = false;
 /** While dragging or shortly after, skip auto-pan so hand-panning sticks. */
@@ -137,6 +142,7 @@ function startTickLoop(): void {
 }
 
 function speedUpAfterGrow(): void {
+  if (snakeInPark) return;
   tickMs = Math.max(MIN_TICK_MS, tickMs - TICK_SPEEDUP_MS);
   startTickLoop();
 }
@@ -153,7 +159,10 @@ function updateLocation(): void {
     if (deathScatter) locationEl.textContent = "—";
     return;
   }
-  const parts: string[] = [graph.streetLabel(snake.edgeId)];
+  const edge = graph.edge(snake.edgeId);
+  const park = parkOnEdge(edge);
+  const place = park ?? neighborhoodOnEdge(edge);
+  const parts: string[] = [place, graph.streetLabel(snake.edgeId)];
   if (snake.dir === null) {
     parts.push("press an arrow to start");
   }
@@ -207,14 +216,40 @@ function renderPickupLog(): void {
   }
 }
 
+function syncParkState(): void {
+  if (!snake || snake.phase === "dead") {
+    snakeInPark = false;
+    savedTickBeforePark = null;
+    return;
+  }
+  const inPark = parkOnEdge(graph.edge(snake.edgeId)) !== null;
+  if (inPark && !snakeInPark) {
+    savedTickBeforePark = tickMs;
+    tickMs = BASE_TICK_MS;
+    startTickLoop();
+  } else if (!inPark && snakeInPark) {
+    tickMs = savedTickBeforePark ?? tickMs;
+    savedTickBeforePark = null;
+    startTickLoop();
+  }
+  snakeInPark = inPark;
+}
+
+function allParkFills(): ParkLatLng[][] {
+  if (!parkPolygonsByName) parkPolygonsByName = parkPolygonsFromGraph(graph);
+  return [...parkPolygonsByName.values()];
+}
+
 function syncHud(): void {
   if (!snake) return;
   collectionsEl.textContent = String(snake.collectionScore);
   survivalEl.textContent = `${snake.survivalSeconds()}s`;
+  syncParkState();
   updateLocation();
   updateDirectionBoxes();
   renderPickupLog();
   updateStatus();
+  markDirty();
 }
 
 function showGameOver(): void {
@@ -349,6 +384,8 @@ function startGame(): void {
   deathScatterDone = false;
   gameOverShown = false;
   tickMs = BASE_TICK_MS;
+  snakeInPark = false;
+  savedTickBeforePark = null;
 
   const s = graph.data.start;
   snake = new EdgeSnake(graph, s.edgeId, s.pixel);
@@ -389,6 +426,7 @@ function renderFrame(): void {
   drawEdgeScene(ctx, leafletMap, graph, snake, {
     death: deathScatter ?? undefined,
     now,
+    parkFills: allParkFills(),
   });
 
   if (animatingDeath || graphHasCrumblStores(graph)) {
@@ -422,6 +460,7 @@ async function init(): Promise<void> {
     const loaded = await loadPlayGraph();
     mapData = loaded.map;
     graph = loaded.graph;
+    parkPolygonsByName = parkPolygonsFromGraph(graph);
     await preloadStoreIcons(collectIconPaths(mapData.establishments));
     for (const e of graph.data.edges) e.stores = [];
     storeSpawner = new StoreSpawner(graph, mapData.establishments);

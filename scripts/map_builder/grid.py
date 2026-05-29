@@ -4,7 +4,7 @@ import math
 from typing import Any
 
 # Manhattan street grid ≈ 29° east of true north (projected meters)
-MANHATTAN_ANGLE_DEG = 29.0
+from .map_constants import MANHATTAN_ANGLE_DEG
 STREET_CELL_M = 20.0
 
 

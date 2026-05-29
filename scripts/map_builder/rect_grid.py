@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .land_mask import filter_grid_to_land
+from .neighborhoods import neighborhood_for
+from .parks import park_for
 
-MANHATTAN_ANGLE_DEG = 29.0
+from .map_constants import MANHATTAN_ANGLE_DEG
 
 _AVE_RE = re.compile(r"(?i)(\d+)(?:st|nd|rd|th)?\s*(?:avenue|ave)\b")
 _ST_RE = re.compile(r"(?i)(?:(east|west|north|south)\s+)?(\d+)(?:st|nd|rd|th)?\s*(?:street|st)\b")
@@ -78,10 +80,18 @@ def _canonical_st_name(sn: int, names: list[str]) -> str:
     return f"{prefix}{_ordinal(sn)} Street"
 
 
+def _edge_meta(street: int, avenue: int) -> dict[str, str]:
+    meta: dict[str, str] = {"neighborhood": neighborhood_for(street, avenue)}
+    park = park_for(street, avenue)
+    if park:
+        meta["park"] = park
+    return meta
+
+
 def _fill_numbered_lines(
     lines: list[tuple[int, float]],
 ) -> list[tuple[int, float]]:
-    """Insert every integer street/avenue number between detected OSM lines."""
+    """Insert every integer street/avenue number between detected OSM lines (linear interp)."""
     if len(lines) < 2:
         return lines
     out: list[tuple[int, float]] = []
@@ -365,7 +375,15 @@ def build_rectangular_grid(
         for si in range(len(st_lines) - 1):
             k0, k1 = (ai, si), (ai, si + 1)
             if k0 in grid_nodes and k1 in grid_nodes:
-                new_edges.append({"a": grid_nodes[k0], "b": grid_nodes[k1], "name": label})
+                sn = st_lines[si][0]
+                new_edges.append(
+                    {
+                        "a": grid_nodes[k0],
+                        "b": grid_nodes[k1],
+                        "name": label,
+                        **_edge_meta(sn, an),
+                    }
+                )
 
     for si, (sn, _v) in enumerate(st_lines):
         if _v < v_min - 1 or _v > v_max + 1:
@@ -374,7 +392,15 @@ def build_rectangular_grid(
         for ai in range(len(ave_lines) - 1):
             k0, k1 = (ai, si), (ai + 1, si)
             if k0 in grid_nodes and k1 in grid_nodes:
-                new_edges.append({"a": grid_nodes[k0], "b": grid_nodes[k1], "name": label})
+                an = ave_lines[ai][0]
+                new_edges.append(
+                    {
+                        "a": grid_nodes[k0],
+                        "b": grid_nodes[k1],
+                        "name": label,
+                        **_edge_meta(sn, an),
+                    }
+                )
 
     if bbox and cache_dir is not None:
         new_nodes, new_edges = filter_grid_to_land(new_nodes, new_edges, bbox, cache_dir)

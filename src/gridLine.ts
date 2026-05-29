@@ -15,3 +15,18 @@ export function gridLineFromName(name: string): GridLine | null {
 export function sameGridLine(a: GridLine, b: GridLine): boolean {
   return a.kind === b.kind && a.num === b.num;
 }
+
+/** `addr:street` from OSM tags, e.g. "West 14th Street" → 14th street line. */
+export function streetLineFromOsmTags(
+  tags?: Record<string, string> | null
+): GridLine | null {
+  if (!tags) return null;
+  const street = tags["addr:street"]?.trim();
+  if (!street) return null;
+  return gridLineFromName(street);
+}
+
+export function edgeMatchesGridLine(edgeName: string, line: GridLine): boolean {
+  const onEdge = gridLineFromName(edgeName);
+  return onEdge !== null && sameGridLine(onEdge, line);
+}
